@@ -20,6 +20,9 @@ param(
     # CI uses this so automated builds never push the version forward.
     [switch]$NoVersionBump,
 
+    # Compile the app and native helpers without the WDK or installer.
+    [switch]$UserModeOnly,
+
     # Explicit override, e.g. -SetVersion 0.6.0 when bumping the minor.
     # Written back to VERSION on success (unless -NoVersionBump is also given).
     [string]$SetVersion
@@ -148,41 +151,43 @@ Write-Host "== app (DesktopSplitter) ==" -ForegroundColor Cyan
 dotnet build "$root\app\DesktopSplitter.csproj" -c $Configuration --nologo
 if ($LASTEXITCODE -ne 0) { throw "app build failed" }
 
-# Driver: needs the WDK (IddCx headers + WindowsUserModeDriver toolset)
-$wdkFound = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include\*\um\iddcx\*\IddCx.h" -ErrorAction SilentlyContinue
-if ($wdkFound) {
-    Write-Host "== driver (DesktopSplitterVdd) ==" -ForegroundColor Cyan
-    # Inf2CatUseLocalTime: stampinf writes the local date into DriverVer but inf2cat
-    # validates against UTC; near midnight (UTC behind local) that reads as "postdated".
-    & $msbuild "$root\driver\DesktopSplitterVdd.vcxproj" /p:Configuration=$Configuration /p:Platform=x64 /p:Inf2CatUseLocalTime=true /v:m /nologo
-    if ($LASTEXITCODE -ne 0) { throw "driver build failed" }
-} else {
-    Write-Warning "WDK not installed - skipping driver build. See docs\BUILDING.md (winget install Microsoft.WindowsWDK.10.0.26100)"
-}
-
-# End-user installer. It embeds the SIGNED driver package plus the product
-# files (the app published self-contained, the compositor and devcreate), so it
-# can only be built once the driver package exists. It always embeds the Release
-# artefacts - that is what ships - independently of $Configuration.
-#
-# The app publish happens inside the project's staging step
-# (installer\setup\stage-payload.ps1), which fails the build with an actionable
-# message if anything it needs is missing.
 $setupBuilt = $false
-$pkgDir = Join-Path $root 'driver\x64\Release\DesktopSplitterVdd'
-$pkgFiles = @('DesktopSplitterVdd.inf', 'DesktopSplitterVdd.dll', 'desktopsplittervdd.cat')
-$pkgMissing = $pkgFiles | Where-Object { -not (Test-Path (Join-Path $pkgDir $_)) }
+if (-not $UserModeOnly) {
+    # Driver: needs the WDK (IddCx headers + WindowsUserModeDriver toolset)
+    $wdkFound = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include\*\um\iddcx\*\IddCx.h" -ErrorAction SilentlyContinue
+    if ($wdkFound) {
+        Write-Host "== driver (DesktopSplitterVdd) ==" -ForegroundColor Cyan
+        # Inf2CatUseLocalTime: stampinf writes the local date into DriverVer but inf2cat
+        # validates against UTC; near midnight (UTC behind local) that reads as "postdated".
+        & $msbuild "$root\driver\DesktopSplitterVdd.vcxproj" /p:Configuration=$Configuration /p:Platform=x64 /p:Inf2CatUseLocalTime=true /v:m /nologo
+        if ($LASTEXITCODE -ne 0) { throw "driver build failed" }
+    } else {
+        Write-Warning "WDK not installed - skipping driver build. See docs\BUILDING.md (winget install Microsoft.WindowsWDK.10.0.26100)"
+    }
 
-if ($pkgMissing) {
-    Write-Warning ("No complete driver package at driver\x64\Release\DesktopSplitterVdd " +
-                   "(missing: $($pkgMissing -join ', ')) - skipping DesktopSplitterSetup.")
-    Write-Warning "  Build the driver Release|x64 first; sign it with installer\sign-dev.ps1 if needed."
-} else {
-    Write-Host "== installer/setup (DesktopSplitterSetup) ==" -ForegroundColor Cyan
-    Write-Host "   (publishes the app self-contained and embeds ~140 MB of payload - this is slow)"
-    & $msbuild "$root\installer\setup\DesktopSplitterSetup.vcxproj" /p:Configuration=$Configuration /p:Platform=x64 /v:m /nologo
-    if ($LASTEXITCODE -ne 0) { throw "setup build failed" }
-    $setupBuilt = $true
+    # End-user installer. It embeds the SIGNED driver package plus the product
+    # files (the app published self-contained, the compositor and devcreate), so it
+    # can only be built once the driver package exists. It always embeds the Release
+    # artefacts - that is what ships - independently of $Configuration.
+    #
+    # The app publish happens inside the project's staging step
+    # (installer\setup\stage-payload.ps1), which fails the build with an actionable
+    # message if anything it needs is missing.
+    $pkgDir = Join-Path $root 'driver\x64\Release\DesktopSplitterVdd'
+    $pkgFiles = @('DesktopSplitterVdd.inf', 'DesktopSplitterVdd.dll', 'desktopsplittervdd.cat')
+    $pkgMissing = $pkgFiles | Where-Object { -not (Test-Path (Join-Path $pkgDir $_)) }
+
+    if ($pkgMissing) {
+        Write-Warning ("No complete driver package at driver\x64\Release\DesktopSplitterVdd " +
+                       "(missing: $($pkgMissing -join ', ')) - skipping DesktopSplitterSetup.")
+        Write-Warning "  Build the driver Release|x64 first; sign it with installer\sign-dev.ps1 if needed."
+    } else {
+        Write-Host "== installer/setup (DesktopSplitterSetup) ==" -ForegroundColor Cyan
+        Write-Host "   (publishes the app self-contained and embeds ~140 MB of payload - this is slow)"
+        & $msbuild "$root\installer\setup\DesktopSplitterSetup.vcxproj" /p:Configuration=$Configuration /p:Platform=x64 /v:m /nologo
+        if ($LASTEXITCODE -ne 0) { throw "setup build failed" }
+        $setupBuilt = $true
+    }
 }
 
 # ------------------------------------------------------------ commit version
