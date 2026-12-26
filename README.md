@@ -1,5 +1,12 @@
 # DesktopSplitter
 
+[한국어](README.ko.md) · **English**
+
+![Version](https://img.shields.io/badge/version-0.5.6-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2021H2%20%7C%2011%20x64-0078D4)
+![.NET](https://img.shields.io/badge/.NET-10%20(WPF)-512BD4)
+![Driver](https://img.shields.io/badge/driver-IddCx%20UMDF-lightgrey)
+
 > Development branch: the editor, driver protocol and compositor now support up to nine regions, including a 3×3 preset and custom rectangular cuts. Windows 10 21H2 VM driver creation/clearing of nine monitors has passed after correcting driver version metadata. Full active-desktop/compositor validation and the final installer upgrade test remain pending; this is not yet a validated release. See [free-layout implementation and validation status](docs/FREE-LAYOUT.md). The description below covers the existing release.
 
 Split a single physical monitor into **2, 3, or 4 real virtual monitors** on
@@ -131,6 +138,15 @@ high-contrast fallback. The UI compatibility baseline is
 is required. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for validation
 status and the remaining cross-OS checks.
 
+```mermaid
+flowchart LR
+  app[Control app<br/>app/ WPF] -- "IOCTL: modes + layout" --> drv[Virtual display driver<br/>driver/ IddCx UMDF]
+  drv --> vm[2-9 virtual monitors]
+  vm -- "DXGI Desktop Duplication" --> comp[Compositor<br/>compositor/ dscomp.exe]
+  comp -- "flip-model swapchain at max refresh" --> phys[(Physical monitor)]
+  inst[Installer<br/>installer/] -. installs .-> drv
+```
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design and
 [docs/BUILDING.md](docs/BUILDING.md) for building from source (driver needs
 the WDK; everything else builds with VS2022+ and the .NET SDK).
@@ -159,3 +175,7 @@ Working on real hardware (AMD, 5120×1440 @ 240 Hz + secondary monitor):
 driver, compositor, control app, installer, upgrades, and uninstall all
 exercised live. Display hiding is the one experimental area. Feedback on
 other GPUs, resolutions, and multi-monitor topologies is welcome.
+
+## License
+
+No license file is present in this repository, so all rights are reserved by the owner by default. NanumSquareRound fonts and WPF UI are embedded/used under their own licenses.
